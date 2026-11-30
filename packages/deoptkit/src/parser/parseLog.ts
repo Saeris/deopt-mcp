@@ -15,6 +15,7 @@ import type {
   Tier
 } from "../model/logModel";
 import { icStateRank, parseIcState } from "../model/logModel";
+import { readSourceMapSidecar } from "../sourcemaps/sidecar";
 import { CodeMap } from "./codeMap";
 import { readLog } from "./logReader";
 import { parseMapDetails } from "./mapDetails";
@@ -765,6 +766,7 @@ export const parseLog = async (path: string): Promise<LogModel> => {
       samples
     },
     scripts,
+    sourceMaps: await readSourceMapSidecar(path),
     functionIndex: [...functionIndex.values()],
     markers,
     codeEntryCount: codeMap.count,

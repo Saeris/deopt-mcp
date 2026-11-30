@@ -254,6 +254,12 @@ export interface LogModel {
   profile: ProfileModel;
   /** Script URL -> full source text, from `--log-source-code`. */
   scripts: Map<string, string>;
+  /**
+   * Script URL -> source map JSON, for scripts whose logged source carries no map.
+   * Read from the `<log>.sourcemaps.json` sidecar the Vitest preset writes, since
+   * Vitest 5.1.1 no longer inlines the map into the code its workers compile.
+   */
+  sourceMaps?: Map<string, string>;
   /** Functions seen in code-creation events, for lookup by name/position. */
   functionIndex: FunctionInfo[];
   /** Harness markers in log order, for fromMark/toMark window filtering. */

@@ -40,7 +40,20 @@ export class SourceMapResolver {
     }
   }
 
+  /** The map the script carries, else the one a sidecar supplied (Vitest 5.1.1+). */
   #loadMap(file: string): TraceMap | null {
+    const embedded = this.#embeddedMap(file);
+    if (embedded !== null) return embedded;
+    const json = this.#model.sourceMaps?.get(file);
+    if (json === undefined) return null;
+    try {
+      return new TraceMap(json);
+    } catch {
+      return null;
+    }
+  }
+
+  #embeddedMap(file: string): TraceMap | null {
     const text = this.#scriptText(file);
     if (text === undefined) return null;
     // Inline data-URL maps run to many KB, so take the whole line containing the last

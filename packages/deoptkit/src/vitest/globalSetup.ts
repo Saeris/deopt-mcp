@@ -3,8 +3,10 @@ import { readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { computeFindings } from "../analysis/findings";
 import type { Finding } from "../analysis/findings";
+import type { LogModel } from "../model/logModel";
 import { parseLog } from "../parser/parseLog";
 import { SourceMapResolver } from "../sourcemaps/resolver";
+import { writeSourceMapSidecar } from "../sourcemaps/sidecar";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -59,6 +61,61 @@ const isolationOff = (project: unknown): boolean => {
 };
 
 let workersOutliveTeardown = false;
+
+/** The `TestProject` Vitest handed to `setup`; the teardown reads its Vite server. */
+let vitestProject: unknown;
+
+interface ViteModuleGraph {
+  getModulesByFile: (
+    file: string
+  ) => Iterable<{ transformResult?: { map?: unknown } | null }> | undefined;
+}
+
+const hasModuleGraph = (
+  environment: unknown
+): environment is { moduleGraph: ViteModuleGraph } =>
+  isRecord(environment) &&
+  isRecord(environment["moduleGraph"]) &&
+  typeof environment["moduleGraph"]["getModulesByFile"] === "function";
+
+/**
+ * The source map Vite produced when it transformed `file` for the workers, through the
+ * public `TestProject.vite` server, whose environments keep each module's transform
+ * result. Vitest 5.1.1 sends this map to workers beside the code rather than inlined
+ * in it, so V8 never logs it. Undefined for code that never went through Vite (native
+ * ESM runs, Node internals, externalized dependencies) or a host that is not Vitest.
+ */
+const viteSourceMap = (project: unknown, file: string): string | undefined => {
+  if (!isRecord(project) || !isRecord(project["vite"])) return undefined;
+  const environments = project["vite"]["environments"];
+  if (!isRecord(environments)) return undefined;
+  for (const environment of Object.values(environments)) {
+    if (!hasModuleGraph(environment)) continue;
+    for (const module of environment.moduleGraph.getModulesByFile(file) ?? []) {
+      const map = module.transformResult?.map;
+      if (
+        isRecord(map) &&
+        typeof map["mappings"] === "string" &&
+        map["mappings"] !== ""
+      ) {
+        return JSON.stringify(map);
+      }
+    }
+  }
+  return undefined;
+};
+
+/** Maps for the log's scripts that Vite transformed, keyed like `model.scripts`. */
+const sourceMapsFor = (
+  model: LogModel,
+  project: unknown
+): Map<string, string> =>
+  new Map(
+    [...model.scripts.keys()].flatMap((url) => {
+      const map = viteSourceMap(project, url);
+      return map === undefined ? [] : [[url, map] as const];
+    })
+  );
 
 /** The worker writing `v8-<pid>.log`: the preset names each log with V8's `%p`. */
 const writerOf = (logfile: string): number | undefined => {
@@ -157,6 +214,7 @@ export const setup = (project?: unknown): void => {
   }
   logsBefore = existingLogs(outDir);
   workersOutliveTeardown = isolationOff(project);
+  vitestProject = project;
 };
 
 /**
@@ -207,7 +265,11 @@ export const teardown = async (): Promise<void> => {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one log at a time bounds memory (see above)
       const model = await parseLog(logfile);
-      const resolver = new SourceMapResolver(model);
+      // Replaces any sidecar an earlier run left under a reused pid, too.
+      const sourceMaps = sourceMapsFor(model, vitestProject);
+      // oxlint-disable-next-line no-await-in-loop -- written per log as it is analyzed
+      await writeSourceMapSidecar(logfile, sourceMaps);
+      const resolver = new SourceMapResolver({ ...model, sourceMaps });
       for (const found of computeFindings(model)) {
         const original = resolver.resolve(found.file, found.line, found.column);
         findings.push(
