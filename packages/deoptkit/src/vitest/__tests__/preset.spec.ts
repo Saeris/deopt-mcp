@@ -13,9 +13,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { generateWorkloadLog } from "../../parser/__tests__/helpers";
+import { parseLog } from "../../parser/parseLog";
+import { SourceMapResolver } from "../../sourcemaps/resolver";
+import { sourceMapSidecarPath } from "../../sourcemaps/sidecar";
 import { setup, teardown } from "../globalSetup";
 import type { DeoptKitFindingsFile } from "../globalSetup";
 import { deoptKit } from "../index";
+
+/** A minimal V8 log that compiled one script, as the module runner logs it. */
+const logWithScript = (url: string): string =>
+  `v8-version,14,0,0,0,-node.0,0\nscript-source,7,${url},export const x = 1;\n`;
 
 const withProvider = (provider?: string): unknown => ({
   config: { coverage: { enabled: false }, benchmark: { provider } }
@@ -168,6 +175,56 @@ describe("deoptKit vitest preset", () => {
         await readFile(join(dir, "manifest.json"), "utf8")
       ) as { logfiles: string[] };
       expect(manifest.logfiles.toSorted()).toEqual([fresh, reused].toSorted());
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Vitest 5.1.1 stopped inlining source maps into the code workers compile, so the
+  // teardown keeps each log's maps beside it for every later reader of the log. A
+  // worker that reuses an old pid rewrites that log, and the earlier run's maps would
+  // then map the new code to the wrong lines, so they must not survive either.
+  it("keeps the maps Vite produced beside each log, replacing an earlier run's", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "deoptkit-maps-"));
+    try {
+      deoptKit({ outDir: dir });
+      const map = JSON.stringify({
+        version: 3,
+        sources: ["lib.ts"],
+        names: [],
+        mappings: "AAAA"
+      });
+      setup({
+        config: { coverage: { enabled: false } },
+        vite: {
+          environments: {
+            ssr: {
+              moduleGraph: {
+                getModulesByFile: (file: string) =>
+                  file === "/app/lib.ts"
+                    ? [{ transformResult: { map: JSON.parse(map) as unknown } }]
+                    : undefined
+              }
+            }
+          }
+        }
+      });
+      const transformed = join(dir, "v8-transformed.log");
+      const plain = join(dir, "v8-plain.log");
+      await writeFile(transformed, logWithScript("/app/lib.ts"));
+      await writeFile(plain, logWithScript("/app/plain.js"));
+      const stale = JSON.stringify({ "/app/old.ts": map });
+      await writeFile(sourceMapSidecarPath(transformed), stale);
+      await writeFile(sourceMapSidecarPath(plain), stale);
+
+      await teardown();
+
+      const model = await parseLog(transformed);
+      expect([...(model.sourceMaps?.keys() ?? [])]).toEqual(["/app/lib.ts"]);
+      expect(
+        new SourceMapResolver(model).resolve("/app/lib.ts", 1, 1)?.line
+      ).toBe(1);
+      expect(existsSync(sourceMapSidecarPath(plain))).toBe(false);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
