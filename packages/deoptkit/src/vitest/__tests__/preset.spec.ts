@@ -17,6 +17,10 @@ import { setup, teardown } from "../globalSetup";
 import type { DeoptKitFindingsFile } from "../globalSetup";
 import { deoptKit } from "../index";
 
+const withProvider = (provider?: string): unknown => ({
+  config: { coverage: { enabled: false }, benchmark: { provider } }
+});
+
 describe("deoptKit vitest preset", () => {
   let outDir: string;
 
@@ -79,9 +83,6 @@ describe("deoptKit vitest preset", () => {
   // prevent while looking configured.
   it("refuses an iteration limit that no provider will apply", () => {
     deoptKit({ outDir, iterations: 100 });
-    const withProvider = (provider?: string): unknown => ({
-      config: { coverage: { enabled: false }, benchmark: { provider } }
-    });
     expect(() => setup(withProvider())).toThrow(/deoptkit\/vitest\/provider/u);
     expect(() => setup(withProvider("/repo/my-provider.mjs"))).toThrow(
       /deoptkit\/vitest\/provider/u

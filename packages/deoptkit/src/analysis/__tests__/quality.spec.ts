@@ -72,6 +72,18 @@ const tickRow = (
 const codes = (quality: ReturnType<typeof sessionQuality>): string[] =>
   quality.warnings.map(({ code }) => code);
 
+const samplesEvery = (
+  intervalMs: number,
+  count: number
+): LogModel["profile"]["samples"] =>
+  Array.from({ length: count }, (_, index) => ({
+    time: index * intervalMs * 1000,
+    vmState: "js",
+    self: undefined,
+    onStack: [],
+    frames: []
+  }));
+
 describe("sessionQuality", () => {
   // An agent reading findings from a cold run optimizes warm-up artifacts, so a
   // healthy session must come back clean or the warning stops meaning anything:
@@ -151,18 +163,6 @@ describe("sessionQuality", () => {
     );
     expect(codes(quality)).toEqual(["no-ticks"]);
   });
-
-  const samplesEvery = (
-    intervalMs: number,
-    count: number
-  ): LogModel["profile"]["samples"] =>
-    Array.from({ length: count }, (_, index) => ({
-      time: index * intervalMs * 1000,
-      vmState: "js",
-      self: undefined,
-      onStack: [],
-      frames: []
-    }));
 
   // A remark workload took 158 s under full logging and produced 294 ticks; the
   // call tree built from them pointed at the wrong plugin until a profile-only run

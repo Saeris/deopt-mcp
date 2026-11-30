@@ -337,15 +337,16 @@ describe("parseLog on the deopt-loop workload", () => {
     ).toBe(false);
   });
 
+  const tiersOf = (name: string): string[] =>
+    model.functionIndex.find(
+      (info) =>
+        info.functionName === name && info.file.endsWith("deopt-loop.js")
+    )?.tiers ?? [];
+
   // V8's code-creation kind numbers shift between versions; the marker alphabet does
   // not, and agents read these names. A deopt needs optimized code to bail out of, so
   // `hot` must name TurboFan and the inlined `getX` an optimizing tier.
   it("names the optimization tiers a function reached from the code-creation markers", () => {
-    const tiersOf = (name: string): string[] =>
-      model.functionIndex.find(
-        (info) =>
-          info.functionName === name && info.file.endsWith("deopt-loop.js")
-      )?.tiers ?? [];
     expect(tiersOf("hot")).toContain("turbofan");
     expect(
       tiersOf("getX").some((tier) => tier === "maglev" || tier === "turbofan")
@@ -454,15 +455,19 @@ describe("parseLog resolves inlined positions through code-source-info", () => {
     expect(model.deopts[0]?.inlinedCount).toBe(1);
   });
 
+  const info = (name: string): unknown =>
+    model.functionIndex.find((fn) => fn.functionName === name);
+
   // The two fixture creations carry the `~` and `*` markers; the tier names must come
   // from those, since the kind numbers (10, 13) mean different things per V8 version.
   it("derives each function's tier from its code-creation marker", () => {
-    const info = (name: string): unknown =>
-      model.functionIndex.find((fn) => fn.functionName === name);
     expect(info("hot")).toMatchObject({ tiers: ["turbofan"], osr: false });
     expect(info("getX")).toMatchObject({ tiers: ["interpreted"], osr: false });
   });
 });
+
+const create = (name: string, address: string, marker: string): string =>
+  `code-creation,JS,10,50,${address},64,${name} file:///app/tiers.js:1:1,0x7001,${marker}`;
 
 describe("parseLog tier names from code-creation markers", () => {
   let fixtureDir: string;
@@ -471,8 +476,6 @@ describe("parseLog tier names from code-creation markers", () => {
   beforeAll(async () => {
     fixtureDir = await mkdtemp(join(tmpdir(), "deoptkit-parse-tiers-"));
     const path = join(fixtureDir, "tiers.v8.log");
-    const create = (name: string, address: string, marker: string): string =>
-      `code-creation,JS,10,50,${address},64,${name} file:///app/tiers.js:1:1,0x7001,${marker}`;
     await writeFile(
       path,
       [
@@ -492,12 +495,13 @@ describe("parseLog tier names from code-creation markers", () => {
     await rm(fixtureDir, { recursive: true, force: true });
   });
 
+  const info = (name: string): unknown =>
+    model.functionIndex.find((fn) => fn.functionName === name);
+
   // The osr flag must survive the tier collapse: an OSR-compiled tier is entered
   // mid-loop, which tells an agent the function's hot loop ran once, not that it was
   // called often.
   it("maps the marker alphabet to tier names and flags on-stack replacement", () => {
-    const info = (name: string): unknown =>
-      model.functionIndex.find((fn) => fn.functionName === name);
     expect(info("osrTurbofan")).toMatchObject({
       tiers: ["turbofan"],
       osr: true
@@ -589,7 +593,7 @@ describe("parseLog models keyed IC sites by position", () => {
   // source, so named sites must stay separate per key rather than collapse with them.
   it("keeps one site per property for named ICs", () => {
     const named = model.ics.filter((site) => site.type === "LoadIC");
-    expect(named.map((site) => site.key).sort()).toEqual(["x", "y"]);
+    expect(named.map((site) => site.key).toSorted()).toEqual(["x", "y"]);
     for (const site of named) expect(site.transitions).toHaveLength(1);
   });
 });
