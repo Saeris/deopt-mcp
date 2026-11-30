@@ -74,6 +74,39 @@ const matchKey = findingIdentity;
 
 const MAX_FUNCTION_DELTAS = 20;
 
+const ticksByFunction = (
+  model: LogModel
+): Map<string, { functionName: string; file: string; selfTicks: number }> => {
+  const rows = new Map<
+    string,
+    { functionName: string; file: string; selfTicks: number }
+  >();
+  for (const row of model.profile.functions) {
+    if (!isUserCode(row.file)) continue;
+    const key = `${row.functionName}|${row.file}`;
+    const existing = rows.get(key);
+    if (existing) existing.selfTicks += row.selfTicks;
+    else {
+      rows.set(key, {
+        functionName: row.functionName,
+        file: row.file,
+        selfTicks: row.selfTicks
+      });
+    }
+  }
+  return rows;
+};
+
+const megamorphicCount = (model: LogModel): number =>
+  model.ics.filter(
+    (site) =>
+      isUserCode(site.file) &&
+      (site.worstState === "megamorphic" || site.worstState === "generic")
+  ).length;
+
+const deoptEvents = (model: LogModel): number =>
+  model.deopts.reduce((sum, site) => sum + site.count, 0);
+
 export const compareSessions = (
   base: LogModel,
   head: LogModel
@@ -106,28 +139,6 @@ export const compareSessions = (
     .filter(([key]) => !baseFindings.has(key))
     .map(([, found]) => found);
 
-  const ticksByFunction = (
-    model: LogModel
-  ): Map<string, { functionName: string; file: string; selfTicks: number }> => {
-    const rows = new Map<
-      string,
-      { functionName: string; file: string; selfTicks: number }
-    >();
-    for (const row of model.profile.functions) {
-      if (!isUserCode(row.file)) continue;
-      const key = `${row.functionName}|${row.file}`;
-      const existing = rows.get(key);
-      if (existing) existing.selfTicks += row.selfTicks;
-      else {
-        rows.set(key, {
-          functionName: row.functionName,
-          file: row.file,
-          selfTicks: row.selfTicks
-        });
-      }
-    }
-    return rows;
-  };
   const baseTicks = ticksByFunction(base);
   const headTicks = ticksByFunction(head);
   const functionDeltas: FunctionDelta[] = [
@@ -146,17 +157,8 @@ export const compareSessions = (
       };
     })
     .filter((row) => row.delta !== 0)
-    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+    .toSorted((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
     .slice(0, MAX_FUNCTION_DELTAS);
-
-  const megamorphicCount = (model: LogModel): number =>
-    model.ics.filter(
-      (site) =>
-        isUserCode(site.file) &&
-        (site.worstState === "megamorphic" || site.worstState === "generic")
-    ).length;
-  const deoptEvents = (model: LogModel): number =>
-    model.deopts.reduce((sum, site) => sum + site.count, 0);
 
   return {
     resolved,

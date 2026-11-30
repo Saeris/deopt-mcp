@@ -289,6 +289,19 @@ const finding = (
   evidence
 });
 
+// On-stack-replacement bailouts are tier-up mechanics, not pathologies: every loop
+// that gets hot "deopts" to enter its optimized version. Reporting them as findings
+// buries real signals and makes runs non-reproducible (OSR timing varies per run).
+const isOsrNoise = (reason: string): boolean =>
+  reason.includes("on stack replacement") || reason.includes("OSR");
+
+const distinctReasons = (list: ReadonlyArray<{ reason: string }>): string[] =>
+  [
+    ...new Set(
+      list.map(({ reason }) => reason).filter((reason) => reason !== "")
+    )
+  ].toSorted();
+
 /** Rank everything wrong in a session, worst first. */
 export const computeFindings = (model: LogModel): Finding[] => {
   const totalSelfTicks = Math.max(
@@ -423,25 +436,11 @@ export const computeFindings = (model: LogModel): Finding[] => {
     }
   }
 
-  // On-stack-replacement bailouts are tier-up mechanics, not pathologies: every loop
-  // that gets hot "deopts" to enter its optimized version. Reporting them as findings
-  // buries real signals and makes runs non-reproducible (OSR timing varies per run).
-  const isOsrNoise = (reason: string): boolean =>
-    reason.includes("on stack replacement") || reason.includes("OSR");
-
   for (const site of model.deopts) {
     if (!isUserCode(site.file)) continue;
     const events = site.events.filter(({ reason }) => !isOsrNoise(reason));
     if (events.length === 0) continue;
     const heat = heatOf(site.functionName, site.file);
-    const distinctReasons = (
-      list: ReadonlyArray<{ reason: string }>
-    ): string[] =>
-      [
-        ...new Set(
-          list.map(({ reason }) => reason).filter((reason) => reason !== "")
-        )
-      ].sort();
     // Modern V8 logs insufficient-type-feedback bailouts as eager deopts, but they mean
     // optimized code reached an expression it had never executed in that tier, the
     // original soft-deopt meaning: warm-up, not instability.
@@ -706,7 +705,7 @@ export const computeFindings = (model: LogModel): Finding[] => {
     );
   }
 
-  return findings.sort(
+  return findings.toSorted(
     (a, b) =>
       b.severity - a.severity ||
       // Equal clamped severities order by intrinsic signal weight, worst kind first.

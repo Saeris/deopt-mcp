@@ -183,6 +183,32 @@ const MAX_INLINING_DEPTH = 64;
 const isOptimizedMachineCode = (entry: CodeEntry): boolean =>
   entry.marker !== undefined && /[*+]/u.test(entry.marker);
 
+/** Stack fields are absolute (`0x...`) or relative (`+n`/`-n`) to the previous frame. */
+const parseStackAddress = (
+  field: string,
+  previous: bigint
+): bigint | undefined => {
+  if (field.startsWith("0x") || field.startsWith("0X")) return BigInt(field);
+  if (field.startsWith("+") || field.startsWith("-")) {
+    return previous + BigInt(field);
+  }
+  return undefined;
+};
+
+const freshMapEntry = (address: string, time: number): MapEntry => ({
+  address,
+  createdAt: time,
+  details: undefined,
+  parent: undefined,
+  subtype: undefined,
+  propertyName: undefined
+});
+
+const worstFirst = (
+  a: { worstState: IcState },
+  b: { worstState: IcState }
+): number => icStateRank(b.worstState) - icStateRank(a.worstState);
+
 /** Parse a v8.log into the queryable model. Unknown events are counted, never fatal. */
 export const parseLog = async (path: string): Promise<LogModel> => {
   let v8Version = "unknown";
@@ -367,27 +393,6 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     }
     return row;
   };
-
-  /** Stack fields are absolute (`0x...`) or relative (`+n`/`-n`) to the previous frame. */
-  const parseStackAddress = (
-    field: string,
-    previous: bigint
-  ): bigint | undefined => {
-    if (field.startsWith("0x") || field.startsWith("0X")) return BigInt(field);
-    if (field.startsWith("+") || field.startsWith("-")) {
-      return previous + BigInt(field);
-    }
-    return undefined;
-  };
-
-  const freshMapEntry = (address: string, time: number): MapEntry => ({
-    address,
-    createdAt: time,
-    details: undefined,
-    parent: undefined,
-    subtype: undefined,
-    propertyName: undefined
-  });
 
   /** Get-or-create: `map`/`map-details` events may reference maps created before logging began. */
   const upsertMapEntry = (address: string, time: number): MapEntry => {
@@ -739,27 +744,22 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     }
   });
 
-  const worstFirst = (
-    a: { worstState: IcState },
-    b: { worstState: IcState }
-  ): number => icStateRank(b.worstState) - icStateRank(a.worstState);
-
   return {
     v8Version,
-    ics: [...icSites.values()].sort(worstFirst),
-    deopts: [...deoptSites.values()].sort((a, b) => b.count - a.count),
+    ics: [...icSites.values()].toSorted(worstFirst),
+    deopts: [...deoptSites.values()].toSorted((a, b) => b.count - a.count),
     maps: {
       createdCount: mapsCreated,
       entries: mapEntries,
       eventCounts: Object.fromEntries(mapEventCounts),
-      transitionSites: [...transitionSites.values()].sort(
+      transitionSites: [...transitionSites.values()].toSorted(
         (a, b) => b.count - a.count
       )
     },
     profile: {
       tickCount,
       vmStates: Object.fromEntries(vmStates),
-      functions: [...functionTicks.values()].sort(
+      functions: [...functionTicks.values()].toSorted(
         (a, b) => b.selfTicks - a.selfTicks
       ),
       samples
