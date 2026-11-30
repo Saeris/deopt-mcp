@@ -54,14 +54,18 @@ const normalizeV8Name = (name: string): string => {
 const tierOf = (marker: string | undefined): Tier => {
   const core = (marker ?? "").replace(/^o/u, "").replace(/'$/u, "");
   switch (core) {
-    case "^":
+    case "^": {
       return "baseline";
-    case "+":
+    }
+    case "+": {
       return "maglev";
-    case "*":
+    }
+    case "*": {
       return "turbofan";
-    default:
+    }
+    default: {
       return "interpreted";
+    }
   }
 };
 
@@ -246,8 +250,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     const { source } = entry;
     const position =
       source === undefined ? undefined : positionAt(source, offset);
-    if (source === undefined || position === undefined)
+    if (source === undefined || position === undefined) {
       return { entry, frames: [own(undefined)] };
+    }
     const frames: Frame[] = [];
     let { scriptOffset, inliningId: id } = position;
     for (let steps = 0; id >= 0 && steps < MAX_INLINING_DEPTH; steps += 1) {
@@ -327,14 +332,16 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     let best: FunctionInfo | undefined;
     for (const info of functionIndex.values()) {
       if (info.file !== file) continue;
-      if (info.line > line || (info.line === line && info.column > column))
+      if (info.line > line || (info.line === line && info.column > column)) {
         continue;
+      }
       if (
         !best ||
         info.line > best.line ||
         (info.line === best.line && info.column > best.column)
-      )
+      ) {
         best = info;
+      }
     }
     return best?.functionName;
   };
@@ -367,8 +374,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     previous: bigint
   ): bigint | undefined => {
     if (field.startsWith("0x") || field.startsWith("0X")) return BigInt(field);
-    if (field.startsWith("+") || field.startsWith("-"))
+    if (field.startsWith("+") || field.startsWith("-")) {
       return previous + BigInt(field);
+    }
     return undefined;
   };
 
@@ -399,8 +407,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
       const key = rawKey === undefined ? undefined : normalizeV8Name(rawKey);
       const parsedOld = parseIcState(oldState ?? "");
       const parsedNew = parseIcState(newState ?? "");
-      if (!parsedOld || !parsedNew)
+      if (!parsedOld || !parsedNew) {
         throw new Error(`unrecognized IC state: ${oldState}->${newState}`);
+      }
       const at = eventSite(BigInt(pc ?? "0"), line, column);
       const keyed = type.startsWith("Keyed");
       // V8's feedback is one slot per syntactic site; for keyed access the logged key is
@@ -445,8 +454,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
         newState: parsedNew,
         mapAddress: mapAddress ?? ""
       });
-      if (icStateRank(parsedNew) > icStateRank(site.worstState))
+      if (icStateRank(parsedNew) > icStateRank(site.worstState)) {
         site.worstState = parsedNew;
+      }
     };
 
   const icHandlers = Object.fromEntries(
@@ -666,8 +676,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
         propertyName: name === "" ? undefined : name,
         mapAddress: to ?? ""
       });
-      if (name && !site.propertyNames.includes(name))
+      if (name && !site.propertyNames.includes(name)) {
         site.propertyNames.push(name);
+      }
     },
     "map-details": ([time, address, details]): void => {
       const entry = upsertMapEntry(address ?? "", Number(time));

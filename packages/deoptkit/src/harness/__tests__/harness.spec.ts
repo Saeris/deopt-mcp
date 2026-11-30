@@ -115,8 +115,9 @@ describe("harness markers and windowed analysis", () => {
       timeoutMs: 60_000
     });
     try {
-      if (run.exitCode !== 0)
+      if (run.exitCode !== 0) {
         throw new Error(`workload failed: ${run.stderrTail}`);
+      }
       model = await parseLog(run.logfile);
     } finally {
       await rm(run.dir, { recursive: true, force: true });

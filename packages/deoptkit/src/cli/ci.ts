@@ -131,7 +131,7 @@ const mergeEntries = (
 };
 
 const baselinePathFor = (outDir: string, script: string): string => {
-  const slug = relative(process.cwd(), resolve(script)).replace(
+  const slug = relative(process.cwd(), resolve(script)).replaceAll(
     /[^A-Za-z0-9.-]+/gu,
     "__"
   );
@@ -349,8 +349,9 @@ export const runCi = async (args: string[]): Promise<number> => {
           log(
             `${basename(script)}: ${resolved.length} baselined finding(s) no longer occur — run with --update to accept:`
           );
-          for (const entry of resolved)
+          for (const entry of resolved) {
             log(`  ${entry.kind} — ${entry.summary}`);
+          }
         }
         if (introduced.length === 0 && resolved.length === 0) {
           log(

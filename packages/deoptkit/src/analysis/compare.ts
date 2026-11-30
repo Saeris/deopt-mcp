@@ -89,9 +89,7 @@ export const compareSessions = (
   const persisting: PersistingFinding[] = [];
   for (const [key, found] of baseFindings) {
     const still = headFindings.get(key);
-    if (!still) {
-      resolved.push(found);
-    } else {
+    if (still) {
       persisting.push({
         kind: found.kind,
         file: found.file,
@@ -100,6 +98,8 @@ export const compareSessions = (
         baseSeverity: found.severity,
         headSeverity: still.severity
       });
+    } else {
+      resolved.push(found);
     }
   }
   const introduced = [...headFindings.entries()]
@@ -118,12 +118,13 @@ export const compareSessions = (
       const key = `${row.functionName}|${row.file}`;
       const existing = rows.get(key);
       if (existing) existing.selfTicks += row.selfTicks;
-      else
+      else {
         rows.set(key, {
           functionName: row.functionName,
           file: row.file,
           selfTicks: row.selfTicks
         });
+      }
     }
     return rows;
   };

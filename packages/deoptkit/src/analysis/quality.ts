@@ -33,7 +33,7 @@ const tickIntervalMs = (model: LogModel): number | undefined => {
   const { samples } = model.profile;
   if (samples.length < 2) return undefined;
   const first = samples[0];
-  const last = samples[samples.length - 1];
+  const last = samples.at(-1)!;
   // Log timestamps are microseconds.
   return (
     Math.round(((last.time - first.time) / 1000 / (samples.length - 1)) * 10) /

@@ -23,8 +23,9 @@ const profileAs = async (fixture: string, dir: string): Promise<LogModel> => {
   await copyFile(join(WORKLOAD_DIR, fixture), app);
   const run = await runWorkload({ command: ["node", app], timeoutMs: 60_000 });
   try {
-    if (run.exitCode !== 0)
+    if (run.exitCode !== 0) {
       throw new Error(`workload failed: ${run.stderrTail}`);
+    }
     return await parseLog(run.logfile);
   } finally {
     await rm(run.dir, { recursive: true, force: true });

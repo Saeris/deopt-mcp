@@ -132,8 +132,9 @@ describe("deoptKit vitest preset", () => {
       await readFile(join(outDir, "findings.json"), "utf8")
     ) as DeoptKitFindingsFile;
     expect(payload.findings.length).toBeGreaterThan(0);
-    for (const finding of payload.findings)
+    for (const finding of payload.findings) {
       expect(finding.script).toBe(logfile);
+    }
     expect(payload.findings.some(({ kind }) => kind === "megamorphic-ic")).toBe(
       true
     );
@@ -215,7 +216,7 @@ describe("deoptKit vitest preset", () => {
       }
       const started = performance.now();
       await teardown();
-      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(performance.now() - started).toBeLessThan(2000);
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining("isolate"));
     } finally {
       stderr.mockRestore();
