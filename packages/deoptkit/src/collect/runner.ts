@@ -86,14 +86,12 @@ export const runWorkload = async (options: RunOptions): Promise<RunResult> => {
       let timedOut = false;
       const append = (current: string, chunk: unknown): string =>
         (current + String(chunk)).slice(-TAIL_LENGTH);
-      child.stdout.on(
-        "data",
-        (chunk) => (stdoutTail = append(stdoutTail, chunk))
-      );
-      child.stderr.on(
-        "data",
-        (chunk) => (stderrTail = append(stderrTail, chunk))
-      );
+      child.stdout.on("data", (chunk) => {
+        stdoutTail = append(stdoutTail, chunk);
+      });
+      child.stderr.on("data", (chunk) => {
+        stderrTail = append(stderrTail, chunk);
+      });
 
       const timer = setTimeout(() => {
         timedOut = true;

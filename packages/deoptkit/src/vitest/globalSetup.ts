@@ -95,7 +95,9 @@ const waitForWriters = async (logfiles: string[]): Promise<number[]> => {
   for (;;) {
     running = running.filter(isRunning);
     if (running.length === 0 || Date.now() >= deadline) return running;
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 };
 

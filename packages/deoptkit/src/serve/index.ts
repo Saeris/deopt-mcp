@@ -35,7 +35,9 @@ const isNodeServer = (handle: ServerHandle): handle is Server =>
 const baseUrlOf = async (handle: ServerHandle): Promise<string> => {
   if (isNodeServer(handle)) {
     if (!handle.listening) {
-      await new Promise<void>((resolve) => handle.listen(0, resolve));
+      await new Promise<void>((resolve) => {
+        handle.listen(0, resolve);
+      });
     }
     const address = handle.address();
     if (address === null || typeof address === "string") {
@@ -51,7 +53,9 @@ const closeHandle = async (handle: ServerHandle): Promise<void> => {
   if (isNodeServer(handle)) {
     // Keep-alive fetch sockets would otherwise hold close() open indefinitely.
     handle.closeAllConnections();
-    await new Promise<void>((resolve) => handle.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      handle.close(() => resolve());
+    });
     return;
   }
   await handle.close?.();

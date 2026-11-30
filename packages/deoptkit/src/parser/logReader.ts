@@ -33,7 +33,9 @@ export const openLog = async (
       return await open(path, "r");
     } catch (error) {
       if (!isBusy(error) || Date.now() + delay > deadline) throw error;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await new Promise((resolve) => {
+        setTimeout(resolve, delay);
+      });
     }
   }
 };

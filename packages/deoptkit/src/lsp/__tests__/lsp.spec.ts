@@ -206,7 +206,9 @@ describe("runLsp end-to-end over in-process streams", () => {
     const done = runLsp(["--findings", findingsPath], { input, output });
     const waitFor = async (predicate: () => boolean): Promise<void> => {
       for (let tries = 0; tries < 100 && !predicate(); tries++) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
       }
       expect(predicate()).toBe(true);
     };
@@ -272,7 +274,9 @@ describe("runLsp end-to-end over in-process streams", () => {
     input.write(frame({ id: 1, method: "initialize", params: {} }));
     input.write(frame({ method: "initialized", params: {} }));
     for (let tries = 0; tries < 100 && stale.length === 0; tries++) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
     }
     expect(stale[0]?.severity).toBe(3);
     expect(stale[0]?.message).toContain("re-run the bench");

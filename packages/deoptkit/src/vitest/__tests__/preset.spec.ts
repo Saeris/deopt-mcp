@@ -67,11 +67,11 @@ describe("deoptKit vitest preset", () => {
   });
 
   it("rejects an iteration limit that is not a positive integer", () => {
-    for (const iterations of [0, -5, 1.5, Number.NaN]) {
+    [0, -5, 1.5, Number.NaN].forEach((iterations) => {
       expect(() => deoptKit({ outDir, iterations })).toThrow(
         /positive integer/u
       );
-    }
+    });
   });
 
   // Only deoptkit's provider applies the limit. Without it each case still runs for
@@ -189,7 +189,9 @@ describe("deoptKit vitest preset", () => {
       ]);
       const log = join(dir, `v8-${String(worker.pid)}.log`);
       while (!existsSync(log)) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
       }
       await teardown();
       expect(readFileSync(log, "utf8")).toBe("the end\n");
@@ -212,7 +214,9 @@ describe("deoptKit vitest preset", () => {
       deoptKit({ outDir: dir });
       setup({ config: { coverage: { enabled: false }, isolate: false } });
       while (!existsSync(join(dir, `v8-${String(worker.pid)}.log`))) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
       }
       const started = performance.now();
       await teardown();

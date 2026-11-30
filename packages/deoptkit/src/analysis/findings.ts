@@ -208,6 +208,11 @@ const receiverClause = ({
     case "object": {
       return "";
     }
+    default: {
+      // Unreachable: a new Receiver member fails to compile here until it has a case.
+      const unhandled: never = receiver;
+      return unhandled;
+    }
   }
 };
 

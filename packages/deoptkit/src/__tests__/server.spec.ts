@@ -305,12 +305,12 @@ describe("deoptkit server", () => {
       // This is the drill-down the churn explanation points to: the shape the polluted
       // read saw, in property order, next to the shapes its parent diverged into.
       const getMap = async (address: string | undefined): Promise<unknown> => {
-        const result = await client.callTool({
+        const mapResult = await client.callTool({
           name: "get_map",
           arguments: { sessionId: String(payload.sessionId), address }
         });
-        expect(result.isError ?? false).toBe(false);
-        return textPayload(result);
+        expect(mapResult.isError ?? false).toBe(false);
+        return textPayload(mapResult);
       };
       const shape = (await getMap(idSite.mapAddresses[0])) as {
         details: { type: string };
