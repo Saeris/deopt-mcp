@@ -62,7 +62,7 @@ let workersOutliveTeardown = false;
 
 /** The worker writing `v8-<pid>.log`: the preset names each log with V8's `%p`. */
 const writerOf = (logfile: string): number | undefined => {
-  const pid = /v8-(\d+)\.log$/u.exec(logfile)?.[1];
+  const pid = /v8-(?<pid>\d+)\.log$/u.exec(logfile)?.groups?.["pid"];
   return pid === undefined ? undefined : Number(pid);
 };
 
