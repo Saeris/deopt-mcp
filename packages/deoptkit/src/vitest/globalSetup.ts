@@ -95,6 +95,7 @@ const waitForWriters = async (logfiles: string[]): Promise<number[]> => {
   for (;;) {
     running = running.filter(isRunning);
     if (running.length === 0 || Date.now() >= deadline) return running;
+    // oxlint-disable-next-line no-await-in-loop -- polling: each check must follow the last pause
     await new Promise((resolve) => {
       setTimeout(resolve, 25);
     });
@@ -164,15 +165,20 @@ export const setup = (project?: unknown): void => {
  */
 export const teardown = async (): Promise<void> => {
   const outDir = requireOutDir();
-  const logfiles: string[] = [];
-  for (const name of await readdir(outDir)) {
-    if (!LOG_FILE.test(name)) continue;
-    const logfile = join(outDir, name);
-    // An earlier run's log is unchanged. A worker that reuses an old pid rewrites
-    // that file, so a name seen before still counts once its time has moved.
-    if (logsBefore.get(name) === (await stat(logfile)).mtimeMs) continue;
-    logfiles.push(logfile);
-  }
+  const candidates = await Promise.all(
+    (await readdir(outDir))
+      .filter((name) => LOG_FILE.test(name))
+      .map(async (name) => {
+        const logfile = join(outDir, name);
+        // An earlier run's log is unchanged. A worker that reuses an old pid rewrites
+        // that file, so a name seen before still counts once its time has moved.
+        const { mtimeMs } = await stat(logfile);
+        return logsBefore.get(name) === mtimeMs ? undefined : logfile;
+      })
+  );
+  const logfiles = candidates.filter(
+    (logfile): logfile is string => logfile !== undefined
+  );
   if (workersOutliveTeardown) {
     process.stderr.write(
       "deoptkit: with `isolate: false`, Vitest keeps its workers alive until after this teardown, so their logs are not finished yet and findings.json may miss findings. Load the logs once Vitest exits (load_manifest), or set `isolate: true` for observation runs.\n"
@@ -199,6 +205,7 @@ export const teardown = async (): Promise<void> => {
   const findings: DeoptKitFindingsFile["findings"] = [];
   for (const logfile of manifest.logfiles) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- one log at a time bounds memory (see above)
       const model = await parseLog(logfile);
       const resolver = new SourceMapResolver(model);
       for (const found of computeFindings(model)) {
