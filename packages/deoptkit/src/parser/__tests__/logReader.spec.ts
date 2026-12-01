@@ -76,7 +76,9 @@ describe("opening a log", () => {
         "-Command",
         `$f = [System.IO.File]::Open('${log}', 'Open', 'Read', 'None'); Write-Output locked; Start-Sleep -Milliseconds 700; $f.Close()`
       ]);
-      const exited = new Promise((resolve) => holder.once("exit", resolve));
+      const exited = new Promise((resolve) => {
+        holder.once("exit", resolve);
+      });
       await new Promise<void>((resolve) => {
         holder.stdout.on("data", (chunk: Buffer) => {
           if (chunk.toString().includes("locked")) resolve();

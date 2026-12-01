@@ -131,7 +131,7 @@ const mergeEntries = (
 };
 
 const baselinePathFor = (outDir: string, script: string): string => {
-  const slug = relative(process.cwd(), resolve(script)).replace(
+  const slug = relative(process.cwd(), resolve(script)).replaceAll(
     /[^A-Za-z0-9.-]+/gu,
     "__"
   );
@@ -223,6 +223,7 @@ const analyzeManifest = async (
   const findings: LocatedFinding[] = [];
   for (const logfile of parsed.output.logfiles) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- one log at a time: a parsed model is tens of MB
       findings.push(...(await analyzeLog(logfile)));
     } catch (error) {
       return { error: `cannot analyze ${logfile}: ${messageOf(error)}` };
@@ -267,6 +268,10 @@ export const runCi = async (args: string[]): Promise<number> => {
       analyze: async () => analyzeManifest(manifest)
     }))
   ];
+  // Sources are gated one after another: each script is profiled in its own process
+  // (concurrent runs would skew each other's ticks), the report reads in argument
+  // order, and the first source that cannot be analyzed stops the run.
+  /* oxlint-disable no-await-in-loop -- sequential by design, see above */
   for (const { script, analyze } of sources) {
     const findings = await analyze();
     if ("error" in findings) {
@@ -349,8 +354,9 @@ export const runCi = async (args: string[]): Promise<number> => {
           log(
             `${basename(script)}: ${resolved.length} baselined finding(s) no longer occur — run with --update to accept:`
           );
-          for (const entry of resolved)
+          for (const entry of resolved) {
             log(`  ${entry.kind} — ${entry.summary}`);
+          }
         }
         if (introduced.length === 0 && resolved.length === 0) {
           log(
@@ -367,6 +373,7 @@ export const runCi = async (args: string[]): Promise<number> => {
       });
     }
   }
+  /* oxlint-enable no-await-in-loop */
 
   // The findings interchange consumed by editor surfaces (deoptkit lsp) and agents:
   // always the latest run's full picture, regardless of baseline verdicts, with

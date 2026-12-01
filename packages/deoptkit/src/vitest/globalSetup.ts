@@ -3,8 +3,10 @@ import { readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { computeFindings } from "../analysis/findings";
 import type { Finding } from "../analysis/findings";
+import type { LogModel } from "../model/logModel";
 import { parseLog } from "../parser/parseLog";
 import { SourceMapResolver } from "../sourcemaps/resolver";
+import { writeSourceMapSidecar } from "../sourcemaps/sidecar";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -60,9 +62,64 @@ const isolationOff = (project: unknown): boolean => {
 
 let workersOutliveTeardown = false;
 
+/** The `TestProject` Vitest handed to `setup`; the teardown reads its Vite server. */
+let vitestProject: unknown;
+
+interface ViteModuleGraph {
+  getModulesByFile: (
+    file: string
+  ) => Iterable<{ transformResult?: { map?: unknown } | null }> | undefined;
+}
+
+const hasModuleGraph = (
+  environment: unknown
+): environment is { moduleGraph: ViteModuleGraph } =>
+  isRecord(environment) &&
+  isRecord(environment["moduleGraph"]) &&
+  typeof environment["moduleGraph"]["getModulesByFile"] === "function";
+
+/**
+ * The source map Vite produced when it transformed `file` for the workers, through the
+ * public `TestProject.vite` server, whose environments keep each module's transform
+ * result. Vitest 5.1.1 sends this map to workers beside the code rather than inlined
+ * in it, so V8 never logs it. Undefined for code that never went through Vite (native
+ * ESM runs, Node internals, externalized dependencies) or a host that is not Vitest.
+ */
+const viteSourceMap = (project: unknown, file: string): string | undefined => {
+  if (!isRecord(project) || !isRecord(project["vite"])) return undefined;
+  const environments = project["vite"]["environments"];
+  if (!isRecord(environments)) return undefined;
+  for (const environment of Object.values(environments)) {
+    if (!hasModuleGraph(environment)) continue;
+    for (const module of environment.moduleGraph.getModulesByFile(file) ?? []) {
+      const map = module.transformResult?.map;
+      if (
+        isRecord(map) &&
+        typeof map["mappings"] === "string" &&
+        map["mappings"] !== ""
+      ) {
+        return JSON.stringify(map);
+      }
+    }
+  }
+  return undefined;
+};
+
+/** Maps for the log's scripts that Vite transformed, keyed like `model.scripts`. */
+const sourceMapsFor = (
+  model: LogModel,
+  project: unknown
+): Map<string, string> =>
+  new Map(
+    [...model.scripts.keys()].flatMap((url) => {
+      const map = viteSourceMap(project, url);
+      return map === undefined ? [] : [[url, map] as const];
+    })
+  );
+
 /** The worker writing `v8-<pid>.log`: the preset names each log with V8's `%p`. */
 const writerOf = (logfile: string): number | undefined => {
-  const pid = /v8-(\d+)\.log$/u.exec(logfile)?.[1];
+  const pid = /v8-(?<pid>\d+)\.log$/u.exec(logfile)?.groups?.["pid"];
   return pid === undefined ? undefined : Number(pid);
 };
 
@@ -95,7 +152,10 @@ const waitForWriters = async (logfiles: string[]): Promise<number[]> => {
   for (;;) {
     running = running.filter(isRunning);
     if (running.length === 0 || Date.now() >= deadline) return running;
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    // oxlint-disable-next-line no-await-in-loop -- polling: each check must follow the last pause
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 };
 
@@ -154,6 +214,7 @@ export const setup = (project?: unknown): void => {
   }
   logsBefore = existingLogs(outDir);
   workersOutliveTeardown = isolationOff(project);
+  vitestProject = project;
 };
 
 /**
@@ -162,15 +223,20 @@ export const setup = (project?: unknown): void => {
  */
 export const teardown = async (): Promise<void> => {
   const outDir = requireOutDir();
-  const logfiles: string[] = [];
-  for (const name of await readdir(outDir)) {
-    if (!LOG_FILE.test(name)) continue;
-    const logfile = join(outDir, name);
-    // An earlier run's log is unchanged. A worker that reuses an old pid rewrites
-    // that file, so a name seen before still counts once its time has moved.
-    if (logsBefore.get(name) === (await stat(logfile)).mtimeMs) continue;
-    logfiles.push(logfile);
-  }
+  const candidates = await Promise.all(
+    (await readdir(outDir))
+      .filter((name) => LOG_FILE.test(name))
+      .map(async (name) => {
+        const logfile = join(outDir, name);
+        // An earlier run's log is unchanged. A worker that reuses an old pid rewrites
+        // that file, so a name seen before still counts once its time has moved.
+        const { mtimeMs } = await stat(logfile);
+        return logsBefore.get(name) === mtimeMs ? undefined : logfile;
+      })
+  );
+  const logfiles = candidates.filter(
+    (logfile): logfile is string => logfile !== undefined
+  );
   if (workersOutliveTeardown) {
     process.stderr.write(
       "deoptkit: with `isolate: false`, Vitest keeps its workers alive until after this teardown, so their logs are not finished yet and findings.json may miss findings. Load the logs once Vitest exits (load_manifest), or set `isolate: true` for observation runs.\n"
@@ -197,8 +263,13 @@ export const teardown = async (): Promise<void> => {
   const findings: DeoptKitFindingsFile["findings"] = [];
   for (const logfile of manifest.logfiles) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- one log at a time bounds memory (see above)
       const model = await parseLog(logfile);
-      const resolver = new SourceMapResolver(model);
+      // Replaces any sidecar an earlier run left under a reused pid, too.
+      const sourceMaps = sourceMapsFor(model, vitestProject);
+      // oxlint-disable-next-line no-await-in-loop -- written per log as it is analyzed
+      await writeSourceMapSidecar(logfile, sourceMaps);
+      const resolver = new SourceMapResolver({ ...model, sourceMaps });
       for (const found of computeFindings(model)) {
         const original = resolver.resolve(found.file, found.line, found.column);
         findings.push(

@@ -145,8 +145,12 @@ const summarizeReceivers = (
     const details = model.maps.entries.get(mapAddress)?.details;
     if (details === undefined || details.type === "") continue;
     types.add(details.type);
-    if (details.type === "JS_ARRAY_TYPE" && details.elementsKind !== undefined)
+    if (
+      details.type === "JS_ARRAY_TYPE" &&
+      details.elementsKind !== undefined
+    ) {
       elementsKinds.add(details.elementsKind);
+    }
   }
   if (types.size === 0) return undefined;
   const classes = new Set(
@@ -192,14 +196,23 @@ const receiverClause = ({
   elementsKinds
 }: ReceiverSummary): string => {
   switch (receiver) {
-    case "string":
+    case "string": {
       return ` over ${types.length} string representations (${listOf(types)}): V8-internal string kinds, not object shapes`;
-    case "array":
+    }
+    case "array": {
       return ` over arrays of ${elementsKinds.length} elements kinds (${listOf(elementsKinds)}): keep each array's element type uniform`;
-    case "mixed":
+    }
+    case "mixed": {
       return ` over mixed receiver types (${listOf(types)})`;
-    case "object":
+    }
+    case "object": {
       return "";
+    }
+    default: {
+      // Unreachable: a new Receiver member fails to compile here until it has a case.
+      const unhandled: never = receiver;
+      return unhandled;
+    }
   }
 };
 
@@ -226,8 +239,9 @@ const addExampleMap = (
     address !== "" &&
     address !== "0x000000000000" &&
     !maps.includes(address)
-  )
+  ) {
     maps.push(address);
+  }
 };
 
 /**
@@ -274,6 +288,19 @@ const finding = (
   ...FINDING_EXPLANATIONS[kind],
   evidence
 });
+
+// On-stack-replacement bailouts are tier-up mechanics, not pathologies: every loop
+// that gets hot "deopts" to enter its optimized version. Reporting them as findings
+// buries real signals and makes runs non-reproducible (OSR timing varies per run).
+const isOsrNoise = (reason: string): boolean =>
+  reason.includes("on stack replacement") || reason.includes("OSR");
+
+const distinctReasons = (list: ReadonlyArray<{ reason: string }>): string[] =>
+  [
+    ...new Set(
+      list.map(({ reason }) => reason).filter((reason) => reason !== "")
+    )
+  ].toSorted();
 
 /** Rank everything wrong in a session, worst first. */
 export const computeFindings = (model: LogModel): Finding[] => {
@@ -322,8 +349,9 @@ export const computeFindings = (model: LogModel): Finding[] => {
       .map((exampleKey) => `"${exampleKey}"`)
       .join(", ");
     const exampleMaps: string[] = [];
-    for (const { mapAddress } of site.transitions)
+    for (const { mapAddress } of site.transitions) {
       addExampleMap(exampleMaps, mapAddress, 3);
+    }
     const receivers = summarizeReceivers(model, site);
     const clause = receivers === undefined ? "" : receiverClause(receivers);
     const receiverDiscount =
@@ -408,25 +436,11 @@ export const computeFindings = (model: LogModel): Finding[] => {
     }
   }
 
-  // On-stack-replacement bailouts are tier-up mechanics, not pathologies: every loop
-  // that gets hot "deopts" to enter its optimized version. Reporting them as findings
-  // buries real signals and makes runs non-reproducible (OSR timing varies per run).
-  const isOsrNoise = (reason: string): boolean =>
-    reason.includes("on stack replacement") || reason.includes("OSR");
-
   for (const site of model.deopts) {
     if (!isUserCode(site.file)) continue;
     const events = site.events.filter(({ reason }) => !isOsrNoise(reason));
     if (events.length === 0) continue;
     const heat = heatOf(site.functionName, site.file);
-    const distinctReasons = (
-      list: ReadonlyArray<{ reason: string }>
-    ): string[] =>
-      [
-        ...new Set(
-          list.map(({ reason }) => reason).filter((reason) => reason !== "")
-        )
-      ].sort();
     // Modern V8 logs insufficient-type-feedback bailouts as eager deopts, but they mean
     // optimized code reached an expression it had never executed in that tier, the
     // original soft-deopt meaning: warm-up, not instability.
@@ -574,12 +588,13 @@ export const computeFindings = (model: LogModel): Finding[] => {
         normalizeGroups.set(key, group);
       }
       group.count += slowed.length;
-      if (slowed.length > group.anchor.count)
+      if (slowed.length > group.anchor.count) {
         group.anchor = {
           line: site.line,
           column: site.column,
           count: slowed.length
         };
+      }
       for (const { reason, mapAddress } of slowed) {
         addExampleMap(group.exampleMaps, mapAddress, 3);
         const name = reason ?? "unknown";
@@ -619,8 +634,9 @@ export const computeFindings = (model: LogModel): Finding[] => {
         propertyName,
         (group.transitionsPerName.get(propertyName) ?? 0) + 1
       );
-      if (!group.propertyNames.includes(propertyName))
+      if (!group.propertyNames.includes(propertyName)) {
         group.propertyNames.push(propertyName);
+      }
     }
   }
 
@@ -659,8 +675,9 @@ export const computeFindings = (model: LogModel): Finding[] => {
     if (
       maxPerName < CHURN_BRANCH_THRESHOLD &&
       group.count < CHURN_VOLUME_THRESHOLD
-    )
+    ) {
       continue;
+    }
     const heat = heatOf(group.functionName, group.file);
     findings.push(
       finding(
@@ -688,7 +705,7 @@ export const computeFindings = (model: LogModel): Finding[] => {
     );
   }
 
-  return findings.sort(
+  return findings.toSorted(
     (a, b) =>
       b.severity - a.severity ||
       // Equal clamped severities order by intrinsic signal weight, worst kind first.

@@ -70,7 +70,6 @@ describe("deoptkit ci", () => {
   it("gates structural regressions against a checked-in baseline", async () => {
     await copyFile(join(WORKLOAD_DIR, "map-churn-fixed.js"), app);
     await expect(runCi(["--out-dir", outDir, app])).resolves.toBe(0);
-    const { readdir } = await import("node:fs/promises");
     const baselines = await readdir(join(outDir, "baselines"));
     expect(baselines).toHaveLength(1);
     const baseline = JSON.parse(

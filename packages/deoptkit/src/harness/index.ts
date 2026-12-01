@@ -6,7 +6,7 @@
 
 /** Marker labels must be valid identifier fragments; collapse anything else to `_`. */
 const sanitizeLabel = (label: string): string =>
-  label.replace(/[^A-Za-z0-9]+/gu, "_").replace(/^_+|_+$/gu, "");
+  label.replaceAll(/[^A-Za-z0-9]+/gu, "_").replaceAll(/^_+|_+$/gu, "");
 
 /**
  * Plant an in-band timestamp marker in the V8 log. Evaluating a uniquely named
@@ -132,20 +132,22 @@ export const interleaved = (
       const name = names[(slot + Math.max(round, 0)) % names.length];
       const fn = variants[name];
       const started = performance.now();
-      for (let iteration = 0; iteration < iterations; iteration++)
+      for (let iteration = 0; iteration < iterations; iteration++) {
         sink = fn(iteration);
+      }
       const elapsed = performance.now() - started;
       if (round >= 0) timings.get(name)?.push(elapsed);
     }
   }
   const endMark = mark(`${safe}_end`);
   const results: Record<string, VariantTiming> = {};
-  for (const [name, roundsMs] of timings)
+  for (const [name, roundsMs] of timings) {
     results[name] = {
       medianMs: median(roundsMs),
       minMs: Math.min(...roundsMs),
       roundsMs
     };
+  }
   return {
     label: safe,
     startMark,

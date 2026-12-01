@@ -78,8 +78,9 @@ export const windowedModel = (
   session: Session,
   window: MarkWindow
 ): LogModel | { error: string } => {
-  if (window.fromMark === undefined && window.toMark === undefined)
+  if (window.fromMark === undefined && window.toMark === undefined) {
     return session.model;
+  }
   const resolved = resolveWindow(session.model, window);
   return "error" in resolved ? resolved : applyWindow(session.model, resolved);
 };

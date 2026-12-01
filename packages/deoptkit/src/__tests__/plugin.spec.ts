@@ -59,9 +59,9 @@ describe("claude Code plugin", () => {
       "deoptkit",
       "SKILL.md"
     );
-    const description = /^---\r?\n[\s\S]*?^description:\s*(.+)$/m.exec(
-      skill
-    )?.[1];
+    const description =
+      /^---\r?\n[\s\S]*?^description:\s*(?<description>.+)$/m.exec(skill)
+        ?.groups?.["description"];
     expect(description?.trim().length ?? 0).toBeGreaterThan(0);
     expect(description?.trim().length ?? 0).toBeLessThan(1024);
   });

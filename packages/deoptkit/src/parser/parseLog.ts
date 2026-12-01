@@ -15,6 +15,7 @@ import type {
   Tier
 } from "../model/logModel";
 import { icStateRank, parseIcState } from "../model/logModel";
+import { readSourceMapSidecar } from "../sourcemaps/sidecar";
 import { CodeMap } from "./codeMap";
 import { readLog } from "./logReader";
 import { parseMapDetails } from "./mapDetails";
@@ -54,14 +55,18 @@ const normalizeV8Name = (name: string): string => {
 const tierOf = (marker: string | undefined): Tier => {
   const core = (marker ?? "").replace(/^o/u, "").replace(/'$/u, "");
   switch (core) {
-    case "^":
+    case "^": {
       return "baseline";
-    case "+":
+    }
+    case "+": {
       return "maglev";
-    case "*":
+    }
+    case "*": {
       return "turbofan";
-    default:
+    }
+    default: {
       return "interpreted";
+    }
   }
 };
 
@@ -179,6 +184,32 @@ const MAX_INLINING_DEPTH = 64;
 const isOptimizedMachineCode = (entry: CodeEntry): boolean =>
   entry.marker !== undefined && /[*+]/u.test(entry.marker);
 
+/** Stack fields are absolute (`0x...`) or relative (`+n`/`-n`) to the previous frame. */
+const parseStackAddress = (
+  field: string,
+  previous: bigint
+): bigint | undefined => {
+  if (field.startsWith("0x") || field.startsWith("0X")) return BigInt(field);
+  if (field.startsWith("+") || field.startsWith("-")) {
+    return previous + BigInt(field);
+  }
+  return undefined;
+};
+
+const freshMapEntry = (address: string, time: number): MapEntry => ({
+  address,
+  createdAt: time,
+  details: undefined,
+  parent: undefined,
+  subtype: undefined,
+  propertyName: undefined
+});
+
+const worstFirst = (
+  a: { worstState: IcState },
+  b: { worstState: IcState }
+): number => icStateRank(b.worstState) - icStateRank(a.worstState);
+
 /** Parse a v8.log into the queryable model. Unknown events are counted, never fatal. */
 export const parseLog = async (path: string): Promise<LogModel> => {
   let v8Version = "unknown";
@@ -246,8 +277,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     const { source } = entry;
     const position =
       source === undefined ? undefined : positionAt(source, offset);
-    if (source === undefined || position === undefined)
+    if (source === undefined || position === undefined) {
       return { entry, frames: [own(undefined)] };
+    }
     const frames: Frame[] = [];
     let { scriptOffset, inliningId: id } = position;
     for (let steps = 0; id >= 0 && steps < MAX_INLINING_DEPTH; steps += 1) {
@@ -327,14 +359,16 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     let best: FunctionInfo | undefined;
     for (const info of functionIndex.values()) {
       if (info.file !== file) continue;
-      if (info.line > line || (info.line === line && info.column > column))
+      if (info.line > line || (info.line === line && info.column > column)) {
         continue;
+      }
       if (
         !best ||
         info.line > best.line ||
         (info.line === best.line && info.column > best.column)
-      )
+      ) {
         best = info;
+      }
     }
     return best?.functionName;
   };
@@ -361,26 +395,6 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     return row;
   };
 
-  /** Stack fields are absolute (`0x...`) or relative (`+n`/`-n`) to the previous frame. */
-  const parseStackAddress = (
-    field: string,
-    previous: bigint
-  ): bigint | undefined => {
-    if (field.startsWith("0x") || field.startsWith("0X")) return BigInt(field);
-    if (field.startsWith("+") || field.startsWith("-"))
-      return previous + BigInt(field);
-    return undefined;
-  };
-
-  const freshMapEntry = (address: string, time: number): MapEntry => ({
-    address,
-    createdAt: time,
-    details: undefined,
-    parent: undefined,
-    subtype: undefined,
-    propertyName: undefined
-  });
-
   /** Get-or-create: `map`/`map-details` events may reference maps created before logging began. */
   const upsertMapEntry = (address: string, time: number): MapEntry => {
     let entry = mapEntries.get(address);
@@ -399,8 +413,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
       const key = rawKey === undefined ? undefined : normalizeV8Name(rawKey);
       const parsedOld = parseIcState(oldState ?? "");
       const parsedNew = parseIcState(newState ?? "");
-      if (!parsedOld || !parsedNew)
+      if (!parsedOld || !parsedNew) {
         throw new Error(`unrecognized IC state: ${oldState}->${newState}`);
+      }
       const at = eventSite(BigInt(pc ?? "0"), line, column);
       const keyed = type.startsWith("Keyed");
       // V8's feedback is one slot per syntactic site; for keyed access the logged key is
@@ -445,8 +460,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
         newState: parsedNew,
         mapAddress: mapAddress ?? ""
       });
-      if (icStateRank(parsedNew) > icStateRank(site.worstState))
+      if (icStateRank(parsedNew) > icStateRank(site.worstState)) {
         site.worstState = parsedNew;
+      }
     };
 
   const icHandlers = Object.fromEntries(
@@ -666,8 +682,9 @@ export const parseLog = async (path: string): Promise<LogModel> => {
         propertyName: name === "" ? undefined : name,
         mapAddress: to ?? ""
       });
-      if (name && !site.propertyNames.includes(name))
+      if (name && !site.propertyNames.includes(name)) {
         site.propertyNames.push(name);
+      }
     },
     "map-details": ([time, address, details]): void => {
       const entry = upsertMapEntry(address ?? "", Number(time));
@@ -728,32 +745,28 @@ export const parseLog = async (path: string): Promise<LogModel> => {
     }
   });
 
-  const worstFirst = (
-    a: { worstState: IcState },
-    b: { worstState: IcState }
-  ): number => icStateRank(b.worstState) - icStateRank(a.worstState);
-
   return {
     v8Version,
-    ics: [...icSites.values()].sort(worstFirst),
-    deopts: [...deoptSites.values()].sort((a, b) => b.count - a.count),
+    ics: [...icSites.values()].toSorted(worstFirst),
+    deopts: [...deoptSites.values()].toSorted((a, b) => b.count - a.count),
     maps: {
       createdCount: mapsCreated,
       entries: mapEntries,
       eventCounts: Object.fromEntries(mapEventCounts),
-      transitionSites: [...transitionSites.values()].sort(
+      transitionSites: [...transitionSites.values()].toSorted(
         (a, b) => b.count - a.count
       )
     },
     profile: {
       tickCount,
       vmStates: Object.fromEntries(vmStates),
-      functions: [...functionTicks.values()].sort(
+      functions: [...functionTicks.values()].toSorted(
         (a, b) => b.selfTicks - a.selfTicks
       ),
       samples
     },
     scripts,
+    sourceMaps: await readSourceMapSidecar(path),
     functionIndex: [...functionIndex.values()],
     markers,
     codeEntryCount: codeMap.count,

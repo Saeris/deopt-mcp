@@ -62,7 +62,7 @@ describe("deoptkit server", () => {
         expect(tool.inputSchema.type).toBe("object");
         expect(tool.description?.length ?? 0).toBeGreaterThan(0);
         expect(tool.title?.length ?? 0).toBeGreaterThan(0);
-        expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+        expect(tool.annotations?.readOnlyHint).toBeTypeOf("boolean");
         // Hosts auto-approve read-only tools; mislabeling profile_run would let a host
         // run commands without asking.
         expect(tool.annotations?.readOnlyHint).toBe(
@@ -180,7 +180,7 @@ describe("deoptkit server", () => {
         userFunctionsOptimized: number;
         warnings: { code: string }[];
       };
-      expect(typeof quality.totalTicks).toBe("number");
+      expect(quality.totalTicks).toBeTypeOf("number");
       expect(quality.userFunctionsOptimized).toBeGreaterThanOrEqual(1);
       expect(quality.warnings.map(({ code }) => code)).not.toContain("cold");
 
@@ -290,8 +290,9 @@ describe("deoptkit server", () => {
         }[];
       };
       const idSite = sites.find(({ key }) => key === "id");
-      if (idSite === undefined)
+      if (idSite === undefined) {
         throw new Error("expected a megamorphic `id` site in map-churn.js");
+      }
       expect(idSite.transitions.length).toBeLessThanOrEqual(2);
       expect(idSite.transitionsOmitted).toBe(
         idSite.transitionCount - idSite.transitions.length
@@ -304,12 +305,12 @@ describe("deoptkit server", () => {
       // This is the drill-down the churn explanation points to: the shape the polluted
       // read saw, in property order, next to the shapes its parent diverged into.
       const getMap = async (address: string | undefined): Promise<unknown> => {
-        const result = await client.callTool({
+        const mapResult = await client.callTool({
           name: "get_map",
           arguments: { sessionId: String(payload.sessionId), address }
         });
-        expect(result.isError ?? false).toBe(false);
-        return textPayload(result);
+        expect(mapResult.isError ?? false).toBe(false);
+        return textPayload(mapResult);
       };
       const shape = (await getMap(idSite.mapAddresses[0])) as {
         details: { type: string };
@@ -325,8 +326,9 @@ describe("deoptkit server", () => {
       // itself can be the only child of its parent, so it is not the one asserted on.
       const chain = shape.transitionChain;
       const branch = chain[chain.findIndex((m) => m.propertyName === "id") - 1];
-      if (branch === undefined)
+      if (branch === undefined) {
         throw new Error("expected a shape added after `id` in the chain");
+      }
       const branched = (await getMap(branch.address)) as {
         siblingCount: number;
         siblings: { properties?: string[] }[];

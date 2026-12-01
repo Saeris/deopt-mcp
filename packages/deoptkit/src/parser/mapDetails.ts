@@ -131,8 +131,9 @@ const integer = (value: string): number | undefined =>
 const referenceAddress = (value: string): string | undefined => {
   const groups = REFERENCE_RE.exec(value)?.groups;
   const print = groups?.["print"];
-  if (print === undefined || print === "undefined" || print === "null")
+  if (print === undefined || print === "undefined" || print === "null") {
     return undefined;
+  }
   return groups?.["address"];
 };
 
@@ -168,8 +169,9 @@ const parseTransition = (line: string): MapTransitionEntry | undefined => {
   const to = TRANSITION_TARGET_RE.exec(line)?.groups?.["to"];
   if (to === undefined) return undefined;
   const prototype = PROTOTYPE_ENTRY_RE.exec(line)?.groups;
-  if (prototype !== undefined)
+  if (prototype !== undefined) {
     return { name: prototype["name"] ?? "", kind: "prototype", to };
+  }
   const key = TRANSITION_KEY_RE.exec(line)?.groups;
   if (key === undefined) return { name: "", kind: "other", to };
   const symbol = key["symbol"];
@@ -223,20 +225,24 @@ export const parseMapDetails = (text: string): MapDetails => {
       const key = keyed["key"] ?? "";
       const value = keyed["value"] ?? "";
       inTransitions = TRANSITIONS_FIELD_RE.test(key);
-      if (key === "type") result.type = value;
-      else if (key === "instance size") result.instanceSize = integer(value);
-      else if (key === "inobject properties")
+      if (key === "type") {
+        result.type = value;
+      } else if (key === "instance size") {
+        result.instanceSize = integer(value);
+      } else if (key === "inobject properties") {
         result.inobjectProperties = integer(value);
-      else if (key === "unused property fields")
+      } else if (key === "unused property fields") {
         result.unusedPropertyFields = integer(value);
-      else if (key === "elements kind") result.elementsKind = value;
-      else if (key === "back pointer")
+      } else if (key === "elements kind") {
+        result.elementsKind = value;
+      } else if (key === "back pointer") {
         result.backPointer = referenceAddress(value);
-      else if (key === "prototype") result.prototype = referenceAddress(value);
-      else if (key === "constructor")
+      } else if (key === "prototype") {
+        result.prototype = referenceAddress(value);
+      } else if (key === "constructor") {
         result.constructorName =
           CONSTRUCTOR_NAME_RE.exec(value)?.groups?.["name"];
-      else {
+      } else {
         const count = INSTANCE_DESCRIPTORS_RE.exec(key)?.groups?.["count"];
         if (count !== undefined) result.descriptorCount = Number(count);
       }

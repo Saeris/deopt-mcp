@@ -47,6 +47,24 @@ const toInputSchema = (schema: InputSchema): Tool["inputSchema"] => {
   };
 };
 
+/** `structuredContent` must be a JSON object, so arrays and primitives stay text-only. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * JSON result helper — every tool responds with a single JSON payload. Object payloads
+ * are also returned as `structuredContent` so clients can consume the data without
+ * re-parsing the text block, which stays for clients that only read text.
+ */
+export const jsonResult = (
+  payload: unknown,
+  options?: { isError: boolean }
+): CallToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+  ...(isRecord(payload) ? { structuredContent: payload } : {}),
+  ...(options?.isError ? { isError: true } : {})
+});
+
 /**
  * Bind a Valibot schema to a handler. Argument validation happens inside `invoke`,
  * so the registry only ever deals with `unknown` args and heterogeneous tools can
@@ -77,22 +95,4 @@ export const defineTool = <Schema extends InputSchema>({
     }
     return handler(parsed.output, ctx);
   }
-});
-
-/** `structuredContent` must be a JSON object, so arrays and primitives stay text-only. */
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/**
- * JSON result helper — every tool responds with a single JSON payload. Object payloads
- * are also returned as `structuredContent` so clients can consume the data without
- * re-parsing the text block, which stays for clients that only read text.
- */
-export const jsonResult = (
-  payload: unknown,
-  options?: { isError: boolean }
-): CallToolResult => ({
-  content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
-  ...(isRecord(payload) ? { structuredContent: payload } : {}),
-  ...(options?.isError ? { isError: true } : {})
 });

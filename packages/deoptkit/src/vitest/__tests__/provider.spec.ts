@@ -41,7 +41,7 @@ describe("deoptkit's benchmark provider", () => {
   it("calls each case exactly the preset's count, with no time budget or warm-up", async () => {
     vi.stubEnv("DEOPTKIT_ITERATIONS", "25");
     await expect(callsFor()).resolves.toBe(25 + DETECTION_CALL);
-    await expect(callsFor({ time: 2_000, warmupIterations: 50 })).resolves.toBe(
+    await expect(callsFor({ time: 2000, warmupIterations: 50 })).resolves.toBe(
       25 + DETECTION_CALL
     );
   });
@@ -52,7 +52,7 @@ describe("deoptkit's benchmark provider", () => {
   it("keeps a smaller count that the bench asks for, and caps a larger one", async () => {
     vi.stubEnv("DEOPTKIT_ITERATIONS", "25");
     await expect(callsFor({ iterations: 3 })).resolves.toBe(3 + DETECTION_CALL);
-    await expect(callsFor({ iterations: 1_000 })).resolves.toBe(
+    await expect(callsFor({ iterations: 1000 })).resolves.toBe(
       25 + DETECTION_CALL
     );
   });

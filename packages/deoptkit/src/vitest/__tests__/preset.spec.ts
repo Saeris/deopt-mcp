@@ -13,9 +13,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { generateWorkloadLog } from "../../parser/__tests__/helpers";
+import { parseLog } from "../../parser/parseLog";
+import { SourceMapResolver } from "../../sourcemaps/resolver";
+import { sourceMapSidecarPath } from "../../sourcemaps/sidecar";
 import { setup, teardown } from "../globalSetup";
 import type { DeoptKitFindingsFile } from "../globalSetup";
 import { deoptKit } from "../index";
+
+/** A minimal V8 log that compiled one script, as the module runner logs it. */
+const logWithScript = (url: string): string =>
+  `v8-version,14,0,0,0,-node.0,0\nscript-source,7,${url},export const x = 1;\n`;
+
+const withProvider = (provider?: string): unknown => ({
+  config: { coverage: { enabled: false }, benchmark: { provider } }
+});
 
 describe("deoptKit vitest preset", () => {
   let outDir: string;
@@ -67,11 +78,11 @@ describe("deoptKit vitest preset", () => {
   });
 
   it("rejects an iteration limit that is not a positive integer", () => {
-    for (const iterations of [0, -5, 1.5, Number.NaN]) {
+    [0, -5, 1.5, Number.NaN].forEach((iterations) => {
       expect(() => deoptKit({ outDir, iterations })).toThrow(
         /positive integer/u
       );
-    }
+    });
   });
 
   // Only deoptkit's provider applies the limit. Without it each case still runs for
@@ -79,9 +90,6 @@ describe("deoptKit vitest preset", () => {
   // prevent while looking configured.
   it("refuses an iteration limit that no provider will apply", () => {
     deoptKit({ outDir, iterations: 100 });
-    const withProvider = (provider?: string): unknown => ({
-      config: { coverage: { enabled: false }, benchmark: { provider } }
-    });
     expect(() => setup(withProvider())).toThrow(/deoptkit\/vitest\/provider/u);
     expect(() => setup(withProvider("/repo/my-provider.mjs"))).toThrow(
       /deoptkit\/vitest\/provider/u
@@ -132,8 +140,9 @@ describe("deoptKit vitest preset", () => {
       await readFile(join(outDir, "findings.json"), "utf8")
     ) as DeoptKitFindingsFile;
     expect(payload.findings.length).toBeGreaterThan(0);
-    for (const finding of payload.findings)
+    for (const finding of payload.findings) {
       expect(finding.script).toBe(logfile);
+    }
     expect(payload.findings.some(({ kind }) => kind === "megamorphic-ic")).toBe(
       true
     );
@@ -151,10 +160,12 @@ describe("deoptKit vitest preset", () => {
       const stale = join(dir, "v8-stale.log");
       const reused = join(dir, "v8-reused.log");
       const past = new Date(Date.now() - 60_000);
-      for (const logfile of [stale, reused]) {
-        await writeFile(logfile, "");
-        await utimes(logfile, past, past);
-      }
+      await Promise.all(
+        [stale, reused].map(async (logfile) => {
+          await writeFile(logfile, "");
+          await utimes(logfile, past, past);
+        })
+      );
       setup({ config: { coverage: { enabled: false } } });
       await writeFile(reused, "");
       const fresh = join(dir, "v8-fresh.log");
@@ -164,6 +175,56 @@ describe("deoptKit vitest preset", () => {
         await readFile(join(dir, "manifest.json"), "utf8")
       ) as { logfiles: string[] };
       expect(manifest.logfiles.toSorted()).toEqual([fresh, reused].toSorted());
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Vitest 5.1.1 stopped inlining source maps into the code workers compile, so the
+  // teardown keeps each log's maps beside it for every later reader of the log. A
+  // worker that reuses an old pid rewrites that log, and the earlier run's maps would
+  // then map the new code to the wrong lines, so they must not survive either.
+  it("keeps the maps Vite produced beside each log, replacing an earlier run's", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "deoptkit-maps-"));
+    try {
+      deoptKit({ outDir: dir });
+      const map = JSON.stringify({
+        version: 3,
+        sources: ["lib.ts"],
+        names: [],
+        mappings: "AAAA"
+      });
+      setup({
+        config: { coverage: { enabled: false } },
+        vite: {
+          environments: {
+            ssr: {
+              moduleGraph: {
+                getModulesByFile: (file: string) =>
+                  file === "/app/lib.ts"
+                    ? [{ transformResult: { map: JSON.parse(map) as unknown } }]
+                    : undefined
+              }
+            }
+          }
+        }
+      });
+      const transformed = join(dir, "v8-transformed.log");
+      const plain = join(dir, "v8-plain.log");
+      await writeFile(transformed, logWithScript("/app/lib.ts"));
+      await writeFile(plain, logWithScript("/app/plain.js"));
+      const stale = JSON.stringify({ "/app/old.ts": map });
+      await writeFile(sourceMapSidecarPath(transformed), stale);
+      await writeFile(sourceMapSidecarPath(plain), stale);
+
+      await teardown();
+
+      const model = await parseLog(transformed);
+      expect([...(model.sourceMaps?.keys() ?? [])]).toEqual(["/app/lib.ts"]);
+      expect(
+        new SourceMapResolver(model).resolve("/app/lib.ts", 1, 1)?.line
+      ).toBe(1);
+      expect(existsSync(sourceMapSidecarPath(plain))).toBe(false);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -188,7 +249,10 @@ describe("deoptKit vitest preset", () => {
       ]);
       const log = join(dir, `v8-${String(worker.pid)}.log`);
       while (!existsSync(log)) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        // oxlint-disable-next-line no-await-in-loop -- polling: each check must follow the last pause
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
       }
       await teardown();
       expect(readFileSync(log, "utf8")).toBe("the end\n");
@@ -211,11 +275,14 @@ describe("deoptKit vitest preset", () => {
       deoptKit({ outDir: dir });
       setup({ config: { coverage: { enabled: false }, isolate: false } });
       while (!existsSync(join(dir, `v8-${String(worker.pid)}.log`))) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        // oxlint-disable-next-line no-await-in-loop -- polling: each check must follow the last pause
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
       }
       const started = performance.now();
       await teardown();
-      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(performance.now() - started).toBeLessThan(2000);
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining("isolate"));
     } finally {
       stderr.mockRestore();

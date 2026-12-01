@@ -119,8 +119,9 @@ export const activate = async (
       if (
         !event.affectsConfiguration("deoptkit.enable") ||
         folder === undefined
-      )
+      ) {
         return;
+      }
       if (isEnabled()) await start(folder, context);
       else await stop();
     }),

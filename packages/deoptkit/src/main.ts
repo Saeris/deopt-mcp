@@ -29,10 +29,10 @@ if (command === "ci") {
   // stdout carries the MCP protocol; anything human-facing must go to stderr.
   const server = createServer();
   await server.connect(new StdioServerTransport());
-  console.error("deoptkit: MCP server listening on stdio");
+  process.stderr.write("deoptkit: MCP server listening on stdio\n");
 } else if (command === "help" || command === "--help" || command === "-h") {
   process.stdout.write(USAGE);
 } else {
-  console.error(`deoptkit: unknown command "${command}"\n\n${USAGE}`);
+  process.stderr.write(`deoptkit: unknown command "${command}"\n\n${USAGE}\n`);
   process.exitCode = 2;
 }

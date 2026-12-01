@@ -74,28 +74,29 @@ describe("finding heat", () => {
   });
 });
 
+const icSite = (type: string, key: string): LogModel["ics"][number] => ({
+  type,
+  file: "file:///app/src/hot.js",
+  functionName: "dispatch",
+  line: 10,
+  column: 5,
+  key,
+  keys: [key],
+  distinctKeys: 1,
+  worstState: "megamorphic",
+  transitions: Array.from({ length: 6 }, (_, index) => ({
+    time: index,
+    oldState: "polymorphic" as const,
+    newState: "megamorphic" as const,
+    mapAddress: "0x1"
+  }))
+});
+
 describe("computeFindings scoring calibration", () => {
   // Calibrated on the Valimock dogfood: keyed (obj[key]) megamorphism usually means
   // genuinely dynamic keys — inherent to generic dispatch — so it must rank below a
   // named-property megamorphic site with identical evidence.
   it("ranks named megamorphic ICs above keyed ones with equal evidence", () => {
-    const icSite = (type: string, key: string): LogModel["ics"][number] => ({
-      type,
-      file: "file:///app/src/hot.js",
-      functionName: "dispatch",
-      line: 10,
-      column: 5,
-      key,
-      keys: [key],
-      distinctKeys: 1,
-      worstState: "megamorphic",
-      transitions: Array.from({ length: 6 }, (_, index) => ({
-        time: index,
-        oldState: "polymorphic" as const,
-        newState: "megamorphic" as const,
-        mapAddress: "0x1"
-      }))
-    });
     const model: LogModel = {
       v8Version: "14.0.0",
       ics: [icSite("KeyedLoadIC", "dynamic"), icSite("LoadIC", "name")],
@@ -187,27 +188,31 @@ describe("computeFindings for keyed IC sites", () => {
   });
 });
 
-describe("computeFindings for insufficient-type-feedback deopts", () => {
-  const deoptSite = (
-    events: { reason: string; tier?: Tier }[]
-  ): LogModel["deopts"][number] => ({
-    file: "file:///app/src/hot.js",
-    line: 4,
-    column: 12,
-    functionName: "add",
-    kind: "eager",
-    reasons: [...new Set(events.map(({ reason }) => reason))],
-    count: events.length,
-    inlinedCount: 0,
-    firstTime: 0,
-    lastTime: events.length,
-    events: events.map((event, index) => ({ time: index, ...event }))
-  });
-  const findingsFor = (events: { reason: string; tier?: Tier }[]): Finding[] =>
-    computeFindings(modelWith({ ics: [], deopts: [deoptSite(events)] }));
-  const kindsFor = (...reasons: string[]): string[] =>
-    findingsFor(reasons.map((reason) => ({ reason }))).map(({ kind }) => kind);
+const deoptSite = (
+  events: { reason: string; tier?: Tier }[]
+): LogModel["deopts"][number] => ({
+  file: "file:///app/src/hot.js",
+  line: 4,
+  column: 12,
+  functionName: "add",
+  kind: "eager",
+  reasons: [...new Set(events.map(({ reason }) => reason))],
+  count: events.length,
+  inlinedCount: 0,
+  firstTime: 0,
+  lastTime: events.length,
+  events: events.map((event, index) => ({ time: index, ...event }))
+});
+const deoptFindingsFor = (
+  events: { reason: string; tier?: Tier }[]
+): Finding[] =>
+  computeFindings(modelWith({ ics: [], deopts: [deoptSite(events)] }));
+const kindsFor = (...reasons: string[]): string[] =>
+  deoptFindingsFor(reasons.map((reason) => ({ reason }))).map(
+    ({ kind }) => kind
+  );
 
+describe("computeFindings for insufficient-type-feedback deopts", () => {
   // V8 removed the soft deopt kind and logs feedback bailouts as eager; they are
   // warm-up, not instability, and must not gate CI.
   it("classifies repeated feedback bailouts as a soft deopt, never a deopt loop", () => {
@@ -228,7 +233,7 @@ describe("computeFindings for insufficient-type-feedback deopts", () => {
   // eager-deopt and deopt-loop depending on whether a run happened to reach TurboFan,
   // so a CI baseline could never hold still.
   it("reports one bailout per tier as an eager deopt with per-tier counts, not a loop", () => {
-    const found = findingsFor([
+    const found = deoptFindingsFor([
       { reason: "wrong map", tier: "maglev" },
       { reason: "wrong map", tier: "turbofan" }
     ]);
@@ -240,7 +245,7 @@ describe("computeFindings for insufficient-type-feedback deopts", () => {
   // The loop signal is V8 re-optimizing with fresh feedback and still bailing out in
   // the same tier; that has to survive the per-tier rule.
   it("reports the same tier bailing out twice as a deopt loop", () => {
-    const found = findingsFor([
+    const found = deoptFindingsFor([
       { reason: "wrong map", tier: "turbofan" },
       { reason: "wrong map", tier: "turbofan" }
     ]);
@@ -250,43 +255,41 @@ describe("computeFindings for insufficient-type-feedback deopts", () => {
 
   it("splits a site's real and feedback deopts into separate findings", () => {
     expect(
-      kindsFor("wrong map", "Insufficient type feedback for call").sort()
+      kindsFor("wrong map", "Insufficient type feedback for call").toSorted()
     ).toEqual(["eager-deopt", "soft-deopt"]);
   });
 });
 
-describe("computeFindings for map churn groups", () => {
-  // One call per anonymous function, all in one file, each adding the same three
-  // properties once.
-  const transitionSite = (
-    functionLine: number
-  ): LogModel["maps"]["transitionSites"][number] => ({
-    file: "file:///app/src/build.js",
-    functionName: "",
-    functionLine,
-    functionColumn: 1,
-    line: functionLine + 1,
-    column: 5,
-    propertyNames: ["a", "b", "c"],
-    count: 3,
-    events: ["a", "b", "c"].map((propertyName, index) => ({
-      time: index,
-      subtype: "Transition",
-      reason: undefined,
-      propertyName,
-      mapAddress: `0x${functionLine}${index}`
-    }))
-  });
-  const churnFor = (
-    ...sites: LogModel["maps"]["transitionSites"]
-  ): Finding[] => {
-    const model = modelWith({ ics: [], deopts: [] });
-    return computeFindings({
-      ...model,
-      maps: { ...model.maps, transitionSites: sites }
-    }).filter(({ kind }) => kind === "map-churn");
-  };
+// One call per anonymous function, all in one file, each adding the same three
+// properties once.
+const transitionSite = (
+  functionLine: number
+): LogModel["maps"]["transitionSites"][number] => ({
+  file: "file:///app/src/build.js",
+  functionName: "",
+  functionLine,
+  functionColumn: 1,
+  line: functionLine + 1,
+  column: 5,
+  propertyNames: ["a", "b", "c"],
+  count: 3,
+  events: ["a", "b", "c"].map((propertyName, index) => ({
+    time: index,
+    subtype: "Transition",
+    reason: undefined,
+    propertyName,
+    mapAddress: `0x${functionLine}${index}`
+  }))
+});
+const churnFor = (...sites: LogModel["maps"]["transitionSites"]): Finding[] => {
+  const model = modelWith({ ics: [], deopts: [] });
+  return computeFindings({
+    ...model,
+    maps: { ...model.maps, transitionSites: sites }
+  }).filter(({ kind }) => kind === "map-churn");
+};
 
+describe("computeFindings for map churn groups", () => {
   // Anonymous functions (V8 names them "") and module top-level code share the empty
   // name, so grouping by name alone pooled the object literals of unrelated functions
   // into one branching "churn" finding that no edit could ever fix. Each of the three
@@ -311,48 +314,48 @@ describe("computeFindings for map churn groups", () => {
   });
 });
 
-describe("computeFindings for normalization events", () => {
-  const normalizeSite = (
-    events: LogModel["maps"]["transitionSites"][number]["events"]
-  ): LogModel["maps"]["transitionSites"][number] => ({
-    file: "file:///app/src/build.js",
-    functionName: "build",
-    functionLine: 1,
-    functionColumn: 1,
-    line: 3,
-    column: 9,
-    propertyNames: [],
-    count: events.length,
-    events
+const normalizeSite = (
+  events: LogModel["maps"]["transitionSites"][number]["events"]
+): LogModel["maps"]["transitionSites"][number] => ({
+  file: "file:///app/src/build.js",
+  functionName: "build",
+  functionLine: 1,
+  functionColumn: 1,
+  line: 3,
+  column: 9,
+  propertyNames: [],
+  count: events.length,
+  events
+});
+const normalization = (
+  subtype: string,
+  reason: string,
+  index: number
+): LogModel["maps"]["transitionSites"][number]["events"][number] => ({
+  time: index,
+  subtype,
+  reason,
+  propertyName: undefined,
+  mapAddress: "0x9"
+});
+const transitionFindingsFor = (
+  ...sites: LogModel["maps"]["transitionSites"]
+): Finding[] => {
+  const model = modelWith({ ics: [], deopts: [] });
+  return computeFindings({
+    ...model,
+    maps: { ...model.maps, transitionSites: sites }
   });
-  const normalization = (
-    subtype: string,
-    reason: string,
-    index: number
-  ): LogModel["maps"]["transitionSites"][number]["events"][number] => ({
-    time: index,
-    subtype,
-    reason,
-    propertyName: undefined,
-    mapAddress: "0x9"
-  });
-  const findingsFor = (
-    ...sites: LogModel["maps"]["transitionSites"]
-  ): Finding[] => {
-    const model = modelWith({ ics: [], deopts: [] });
-    return computeFindings({
-      ...model,
-      maps: { ...model.maps, transitionSites: sites }
-    });
-  };
+};
 
+describe("computeFindings for normalization events", () => {
   // The Valimock builder stored each mocked key with `result[key] = value`; past 12
   // fields V8 normalized every wide mock, and the NormalizedMapCache logged one
   // `NormalizeCached` event per object at the store. Counted as churn, that read as
   // "200 map transitions" from conditional property order, advice that could not
   // fix it; the mechanism had to be confirmed by hand with %HasFastProperties.
   it("reports objects normalized past the fast-property limit as dictionary-mode, not map churn", () => {
-    const found = findingsFor(
+    const found = transitionFindingsFor(
       normalizeSite(
         Array.from({ length: 150 }, (_, index) =>
           normalization("NormalizeCached", "TooManyFastProperties", index)
@@ -381,7 +384,7 @@ describe("computeFindings for normalization events", () => {
       "JSModuleNamespace"
     ];
     expect(
-      findingsFor(
+      transitionFindingsFor(
         normalizeSite(
           Array.from({ length: 150 }, (_, index) =>
             normalization(
@@ -396,7 +399,7 @@ describe("computeFindings for normalization events", () => {
   });
 
   it("reports a delete-driven normalization alongside the keyed-store one", () => {
-    const found = findingsFor(
+    const found = transitionFindingsFor(
       normalizeSite([
         normalization("NormalizeCached", "DeletingProperty", 0),
         normalization("NormalizeCached", "TooManyFastProperties", 1)
@@ -410,52 +413,53 @@ describe("computeFindings for normalization events", () => {
   });
 });
 
-describe("computeFindings classifies IC receivers by map type", () => {
-  const site = (addresses: string[]): LogModel["ics"][number] => ({
-    type: "LoadIC",
-    file: "file:///app/src/hot.js",
-    functionName: "hot",
-    line: 4,
-    column: 12,
-    key: "length",
-    keys: ["length"],
-    distinctKeys: 1,
-    worstState: "megamorphic",
-    transitions: addresses.map((mapAddress, index) => ({
-      time: index,
-      oldState: "polymorphic" as const,
-      newState: "megamorphic" as const,
-      mapAddress
-    }))
-  });
-  const entry = (
-    address: string,
-    type: string,
-    elementsKind?: string
-  ): [
-    string,
-    LogModel["maps"]["entries"] extends Map<string, infer T> ? T : never
-  ] => [
+const receiverSite = (addresses: string[]): LogModel["ics"][number] => ({
+  type: "LoadIC",
+  file: "file:///app/src/hot.js",
+  functionName: "hot",
+  line: 4,
+  column: 12,
+  key: "length",
+  keys: ["length"],
+  distinctKeys: 1,
+  worstState: "megamorphic",
+  transitions: addresses.map((mapAddress, index) => ({
+    time: index,
+    oldState: "polymorphic" as const,
+    newState: "megamorphic" as const,
+    mapAddress
+  }))
+});
+const entry = (
+  address: string,
+  type: string,
+  elementsKind?: string
+): [
+  string,
+  LogModel["maps"]["entries"] extends Map<string, infer T> ? T : never
+] => [
+  address,
+  {
     address,
-    {
-      address,
-      createdAt: 0,
-      details: { ...parseMapDetails(""), type, elementsKind },
-      parent: undefined,
-      subtype: undefined,
-      propertyName: undefined
-    }
-  ];
-  const findingFor = (
-    addresses: string[],
-    entries: ReturnType<typeof entry>[]
-  ): Finding | undefined => {
-    const model = modelWith({ ics: [site(addresses)], deopts: [] });
-    return computeFindings({
-      ...model,
-      maps: { ...model.maps, entries: new Map(entries) }
-    })[0];
-  };
+    createdAt: 0,
+    details: { ...parseMapDetails(""), type, elementsKind },
+    parent: undefined,
+    subtype: undefined,
+    propertyName: undefined
+  }
+];
+const findingFor = (
+  addresses: string[],
+  entries: ReturnType<typeof entry>[]
+): Finding | undefined => {
+  const model = modelWith({ ics: [receiverSite(addresses)], deopts: [] });
+  return computeFindings({
+    ...model,
+    maps: { ...model.maps, entries: new Map(entries) }
+  })[0];
+};
+
+describe("computeFindings classifies IC receivers by map type", () => {
   const addresses = ["0x1", "0x2", "0x3", "0x4", "0x5"];
   const objects = findingFor(
     addresses,
@@ -525,33 +529,34 @@ describe("computeFindings classifies IC receivers by map type", () => {
   });
 });
 
+const icSiteInFile = (file: string): LogModel["ics"][number] => ({
+  type: "LoadIC",
+  file,
+  functionName: "dispatch",
+  line: 10,
+  column: 5,
+  key: "name",
+  keys: ["name"],
+  distinctKeys: 1,
+  worstState: "megamorphic",
+  transitions: Array.from({ length: 6 }, (_, index) => ({
+    time: index,
+    oldState: "polymorphic" as const,
+    newState: "megamorphic" as const,
+    mapAddress: "0x1"
+  }))
+});
+
 describe("computeFindings user-code filter", () => {
   // On Windows V8 logs CommonJS scripts with OS paths (C:\...\node_modules\ajv\dist\ajv.js)
   // and ESM with file URLs, so a forward-slash-only test let dependency code through as
   // user code and baselines filled with findings about code the user does not own.
   it("excludes dependency code logged with Windows backslash paths", () => {
-    const icSite = (file: string): LogModel["ics"][number] => ({
-      type: "LoadIC",
-      file,
-      functionName: "dispatch",
-      line: 10,
-      column: 5,
-      key: "name",
-      keys: ["name"],
-      distinctKeys: 1,
-      worstState: "megamorphic",
-      transitions: Array.from({ length: 6 }, (_, index) => ({
-        time: index,
-        oldState: "polymorphic" as const,
-        newState: "megamorphic" as const,
-        mapAddress: "0x1"
-      }))
-    });
     const model: LogModel = {
       v8Version: "14.0.0",
       ics: [
-        icSite("C:\\proj\\node_modules\\dep\\index.js"),
-        icSite("C:\\proj\\src\\app.js")
+        icSiteInFile("C:\\proj\\node_modules\\dep\\index.js"),
+        icSiteInFile("C:\\proj\\src\\app.js")
       ],
       deopts: [],
       maps: {

@@ -106,11 +106,12 @@ export const buildProfileTree = (
     if (executing === undefined) continue;
     executing.node.selfTicks += 1;
     const innermost = frames[0];
-    if (innermost !== kept[0])
+    if (innermost !== kept[0]) {
       executing.folded.set(
         innermost,
         (executing.folded.get(innermost) ?? 0) + 1
       );
+    }
   }
 
   const threshold = (options.minPercent / 100) * attributedTicks;

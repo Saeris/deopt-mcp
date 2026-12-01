@@ -54,6 +54,11 @@ export const resolveWindow = (
 const inRange = (time: number, { fromTime, toTime }: ResolvedWindow): boolean =>
   time >= fromTime && time <= toTime;
 
+const position = (segment: string | undefined): number | undefined =>
+  segment === undefined || segment === "undefined"
+    ? undefined
+    : Number(segment);
+
 /**
  * Rebuild a tick row from a sample's function key, the inverse of the parser's
  * `${functionName}|${file}|${line}|${column}`. Splits from the right so any extra
@@ -64,10 +69,6 @@ export const rowFromKey = (key: string): FunctionTicks => {
   const column = segments.pop();
   const line = segments.pop();
   const file = segments.pop();
-  const position = (segment: string | undefined): number | undefined =>
-    segment === undefined || segment === "undefined"
-      ? undefined
-      : Number(segment);
   return {
     functionName: segments.join("|"),
     file: file === "undefined" ? undefined : file,
@@ -102,7 +103,7 @@ const windowProfile = (
   return {
     tickCount: samples.length,
     vmStates,
-    functions: [...rows.values()].sort((a, b) => b.selfTicks - a.selfTicks),
+    functions: [...rows.values()].toSorted((a, b) => b.selfTicks - a.selfTicks),
     samples
   };
 };

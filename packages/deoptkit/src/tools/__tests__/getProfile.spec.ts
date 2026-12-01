@@ -60,11 +60,11 @@ describe("get_profile", () => {
     for (const node of walk(payload.roots)) {
       expect(node.totalTicks).toBeGreaterThanOrEqual(node.selfTicks);
       expect(node.file).toMatch(/megamorphic\.js$/);
-      expect(node.file).not.toMatch(/^([A-Za-z]:|\/|file:)/);
+      expect(node.file).not.toMatch(/^(?:[A-Za-z]:|\/|file:)/);
       // Folded frames are presented like nodes: workspace-relative, never a URL.
       for (const frame of node.folded ?? []) {
         expect(frame.selfTicks).toBeLessThanOrEqual(node.selfTicks);
-        expect(frame.file ?? "").not.toMatch(/^([A-Za-z]:|\/|file:)/);
+        expect(frame.file ?? "").not.toMatch(/^(?:[A-Za-z]:|\/|file:)/);
       }
     }
   });

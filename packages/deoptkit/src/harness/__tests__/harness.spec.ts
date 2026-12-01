@@ -90,6 +90,9 @@ observed("clean", () => getY(single), { iterations: 50000 });
 const isMegaX = (found: Finding): boolean =>
   found.kind === "megamorphic-ic" && found.evidence["key"] === "x";
 
+const getXSelfTicks = (rows: FunctionTicks[]): number =>
+  rows.find(({ functionName }) => functionName === "getX")?.selfTicks ?? 0;
+
 describe("harness markers and windowed analysis", () => {
   let fixtureDir: string;
   let model: LogModel;
@@ -115,8 +118,9 @@ describe("harness markers and windowed analysis", () => {
       timeoutMs: 60_000
     });
     try {
-      if (run.exitCode !== 0)
+      if (run.exitCode !== 0) {
         throw new Error(`workload failed: ${run.stderrTail}`);
+      }
       model = await parseLog(run.logfile);
     } finally {
       await rm(run.dir, { recursive: true, force: true });
@@ -137,7 +141,7 @@ describe("harness markers and windowed analysis", () => {
       "clean_end"
     ]);
     const times = model.markers.map(({ time }) => time);
-    expect([...times].sort((a, b) => a - b)).toEqual(times);
+    expect(times.toSorted((a, b) => a - b)).toEqual(times);
     // Markers must never leak into the function index as observable functions.
     expect(
       model.functionIndex.some(({ functionName }) =>
@@ -187,9 +191,6 @@ describe("harness markers and windowed analysis", () => {
       profile.functions.reduce((sum, row) => sum + row.selfTicks, 0)
     ).toBeLessThanOrEqual(profile.tickCount);
     if (model.profile.tickCount > 0) {
-      const getXSelfTicks = (rows: FunctionTicks[]): number =>
-        rows.find(({ functionName }) => functionName === "getX")?.selfTicks ??
-        0;
       expect(getXSelfTicks(profile.functions)).toBeLessThanOrEqual(
         getXSelfTicks(model.profile.functions)
       );

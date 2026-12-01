@@ -132,7 +132,7 @@ export const getFunction = defineTool({
         column: site.column,
         note: `${site.kind} deopt x${site.count}: ${site.reasons.join("; ")}`
       }))
-    ].sort((a, b) => a.line - b.line || a.column - b.column);
+    ].toSorted((a, b) => a.line - b.line || a.column - b.column);
 
     const flagged = new Set(
       annotations.map(({ line: annotated }) => annotated)

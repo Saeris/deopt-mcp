@@ -38,10 +38,9 @@ const stateHistory = (transitions: IcTransition[]): string =>
 
 /** Distinct maps at the site, most recent first: the input to get_map. */
 const recentMapAddresses = (transitions: IcTransition[]): string[] =>
-  [...new Set(transitions.map(({ mapAddress }) => mapAddress).reverse())].slice(
-    0,
-    MAX_MAP_ADDRESSES
-  );
+  [
+    ...new Set(transitions.map(({ mapAddress }) => mapAddress).toReversed())
+  ].slice(0, MAX_MAP_ADDRESSES);
 
 export const listIcs = defineTool({
   name: "list_ics",

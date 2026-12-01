@@ -2,10 +2,9 @@
 // Usage: node fixtures/generate.mjs
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
-import { dirname, join, parse } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, parse } from "node:path";
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const workloadDir = join(here, "workloads");
 const nodeMajor = process.versions.node.split(".")[0];
 const logDir = join(here, "logs", `node-${nodeMajor}`);

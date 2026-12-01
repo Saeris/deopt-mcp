@@ -64,6 +64,9 @@ const resolveExecutable = (executable: string): string => {
   return name === "node" || name === "node.exe" ? process.execPath : executable;
 };
 
+const append = (current: string, chunk: unknown): string =>
+  (current + String(chunk)).slice(-TAIL_LENGTH);
+
 /** Run a command under V8 logging flags, writing v8.log into a fresh temp dir. */
 export const runWorkload = async (options: RunOptions): Promise<RunResult> => {
   const [executable, ...args] = options.command;
@@ -84,16 +87,12 @@ export const runWorkload = async (options: RunOptions): Promise<RunResult> => {
       let stdoutTail = "";
       let stderrTail = "";
       let timedOut = false;
-      const append = (current: string, chunk: unknown): string =>
-        (current + String(chunk)).slice(-TAIL_LENGTH);
-      child.stdout.on(
-        "data",
-        (chunk) => (stdoutTail = append(stdoutTail, chunk))
-      );
-      child.stderr.on(
-        "data",
-        (chunk) => (stderrTail = append(stderrTail, chunk))
-      );
+      child.stdout.on("data", (chunk) => {
+        stdoutTail = append(stdoutTail, chunk);
+      });
+      child.stderr.on("data", (chunk) => {
+        stderrTail = append(stderrTail, chunk);
+      });
 
       const timer = setTimeout(() => {
         timedOut = true;

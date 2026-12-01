@@ -15,8 +15,8 @@ interface RpcMessage {
   error?: { code: number; message: string };
 }
 
-const METHOD_NOT_FOUND = -32601;
-const INTERNAL_ERROR = -32603;
+const METHOD_NOT_FOUND = -32_601;
+const INTERNAL_ERROR = -32_603;
 
 export type RequestHandler = (params: unknown) => unknown;
 export type NotificationHandler = (params: unknown) => void | Promise<void>;
