@@ -1,6 +1,12 @@
 # Changelog
 
 
+
+## 0.2.1
+<sub>2026-12-01</sub>
+
+- *(patch)* Version bump from `deoptkit` v0.3.1
+
 ## 0.2.0
 <sub>2026-11-09</sub>
 
